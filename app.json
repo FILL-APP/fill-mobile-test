@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "Fill — Teste Técnico",
+    "slug": "fill-mobile-test",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "fill-test",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.fill.mobiletest"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#6C47FF"
+      },
+      "package": "com.fill.mobiletest"
+    },
+    "plugins": [
+      "expo-router"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
