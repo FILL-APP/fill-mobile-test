@@ -1,129 +1,110 @@
 # Fill — Teste Técnico Mobile Sênior
 
 **Tempo estimado:** 60 minutos
-**Stack:** React Native · Expo · TypeScript
-
----
-
-## Setup
-
-```bash
-npm install
-npx expo start
-```
-
-Escaneie o QR com o Expo Go ou rode no simulador (`i` para iOS, `a` para Android).
+**Stack:** React Native · TypeScript
 
 ---
 
 ## Contexto
 
-Você entrou no time do **Fill**, uma plataforma social. A tela de feed (`app/feed.tsx`) foi escrita às pressas como protótipo e acumulou bugs e débito técnico.
+Você entrou no time do **Fill**, uma plataforma social. O projeto já tem uma tela de feed funcional (`app/feed.tsx`). Seu trabalho é corrigir dois bugs existentes e implementar três novas funcionalidades.
 
-O arquivo contém comentários marcando cada problema com `// ❌ BUG`. Seu trabalho é corrigir os três bugs abaixo e refatorar o código para produção.
+---
+
+## Bugs a corrigir
+
+### Bug 1 — Estado otimista se perde
+
+**Reprodução:** dê like em um post -> tente remover o like -> like permanece.
+
+**Critérios de aceite:**
+- Like → pull-to-refresh → like permanece ✓
+- Like na página 1 → carregar mais → like da página 1 permanece ✓
+- Se o servidor discordar do like, o estado deve reverter ✓
+
+---
+
+### Bug 2 — Stale closure no Zustand
+
+**Reprodução:** clique **Re-auth** duas vezes -> O segundo clique usará o token antigo no console.
+
+**Critérios de aceite:**
+```
+// console após a correção — cada chamada usa o token mais atual:
+[handleReauthenticate] using token: mock-refresh-token-v1
+[handleReauthenticate] using token: new-refresh-token-1710000000000  ✓
+[handleReauthenticate] using token: new-refresh-token-1710000000001  ✓
+```
 
 ---
 
 ## Tarefas
 
-### Tarefa 1 — Estado otimista se perde no pull-to-refresh (25 min)
+### Tarefa 1 — Componente de Stories
 
-**Reprodução:** dê like em um post → puxe para atualizar → o like voltou para `false`.
+Implemente uma Stories Bar uma faixa horizontal de stories no topo do feed (acima dos posts), no estilo Instagram.
 
-**Causa:** `useState(item.liked)` dentro de `PostItem` só inicializa na montagem. Quando o `FlatList` recebe novos dados, o componente pode ser remontado com as props da API, apagando o estado local.
+**Requisitos:**
 
-**O que fazer:**
-
-1. Crie um tipo `InteractionState = { liked: boolean; saved: boolean; likes: number }`
-2. Mova o estado de interação para `FeedScreen` como `Map<id, InteractionState>`
-3. No `loadFeed`, faça **merge** dos dados recebidos: adicione entradas novas, **preserve** as existentes (o estado otimista não pode ser sobrescrito pela resposta da API)
-4. Passe a interação como prop para `PostItem` e exponha um callback `onUpdate(id, next)`
-5. `PostItem` não deve ter `useState` para liked/saved/likes — apenas recebe e chama `onUpdate`
+- Lista horizontal com scroll, sem indicador de scrollbar
+- Cada item exibe: avatar circular com anel colorido, nome do usuário embaixo (truncado se longo)
+- O primeiro item é sempre **"Você"**, com um ícone `+` sobreposto ao avatar
+- Os demais itens usam dados de um array que deve ser mockado.
 
 **Critérios de aceite:**
-- Like → pull-to-refresh → like permanece ✓
-- Like na página 1 → carregar página 2 → like da página 1 permanece ✓
-- Se o servidor discordar (`res.liked === prev`), `PostItem` reverte via `onUpdate` ✓
+- Scroll horizontal funcional com todos os itens visíveis ✓
+- Item "você" com badge `+` visível sobre o avatar ✓
+- Nomes truncados ✓
 
 ---
 
-### Tarefa 2 — Stale closure no Zustand (15 min)
+### Tarefa 2 — Tela de Criação de Post
 
-**Reprodução:** clique em **Re-auth** várias vezes. O console mostra sempre o mesmo token, mesmo após `setTokens` ter atualizado o store.
+Crie a tela de criação de conteúdo do tipo **post** (foto + legenda).
 
-**Causa:** `const refreshToken = useAuthStore(s => s.refreshToken)` captura um snapshot do valor no render. Closures criadas depois (como `handleReauthenticate`) enxergam o valor do momento da captura, não o atual.
+**Requisitos:**
 
-**O que fazer:**
+- Campo de texto para a legenda (`placeholder`: `"Escreva uma legenda..."`)
+- Área de seleção de imagem: exibe um placeholder cinza com ícone de câmera enquanto nenhuma imagem foi escolhida; após selecionada, exibe a imagem
+- Botão **Publicar** no header (canto direito): desabilitado se não houver imagem selecionada
+- Ao tocar em **Publicar**: chame a função `createPost` abaixo, exiba `ActivityIndicator` durante o envio, e navegue de volta ao feed após sucesso
+- Botão **Cancelar** no header (canto esquerdo): volta para o feed sem publicar
 
-Corrija `handleReauthenticate` para sempre ler o token atual do store no momento da chamada.
-
-> Dica: Zustand expõe `useAuthStore.getState()` para leitura imperativa fora do ciclo de render.
 
 **Critérios de aceite:**
-```
-// console após múltiplos cliques em Re-auth:
-[handleReauthenticate] using token: mock-refresh-token-v1
-[handleReauthenticate] using token: new-refresh-token-1710000000000  ← token atualizado ✓
-[handleReauthenticate] using token: new-refresh-token-1710000000001  ← token atualizado ✓
-```
+- Galeria abre ao tocar na área de imagem ✓
+- Imagem selecionada é exibida antes de publicar ✓
+- Botão **Publicar** desabilitado sem imagem ✓
+- Loading visível durante `createPost` ✓
+- Navegação de volta ao feed após sucesso ✓
 
 ---
 
-### Tarefa 3 — Tipagem e separação de componentes (20 min)
+### Tarefa 3 — Barra de Navegação Inferior
 
-**3a. Tipagem**
+Implemente uma Tab Bar, uma barra de navegação fixa na parte inferior da tela, no estilo Instagram.
 
-Defina tipos explícitos para eliminar todos os `any`:
+**Requisitos:**
 
-- `FeedItem` — tipo para cada item retornado por `getFeed`
-- `FeedResponse` — tipo para a resposta completa de `getFeed`
-- `InteractionState` — tipo do estado de interação (liked/saved/likes)
-- `PostItemProps` — props de `PostItem` usando os tipos acima
-
-Não é necessário tipar os retornos das funções mock — foque nos tipos consumidos pelos componentes.
-
-**3b. Extração de componentes**
-
-Separe em arquivos independentes dentro de `components/`:
-
-- `components/PostItem.tsx` — o card completo (header, imagem, ações, legenda)
-- `components/PostMenu.tsx` — o bottom sheet com as opções (não me interessa / reportar / cancelar)
-
-`PostMenu` deve ser usado dentro de `PostItem`. Ambos devem ser totalmente tipados.
+- 5 abas: **Feed** (home), **Busca** (search), **Criar** (plus square), **Reels** (film), **Perfil** (user)
+- A aba **Feed** começa ativa — destaque visual diferente das inativas
+- Tocar em **Criar** navega para Tela de Criação de Post
+- As demais abas são visuais apenas (sem navegação real necessária)
 
 **Critérios de aceite:**
-- Nenhum `any` ou `unknown` implícito no código final ✓
-- `feed.tsx` com no máximo **60 linhas** após a extração ✓
-- Os dois componentes funcionam de forma isolada (props bem definidas) ✓
-
----
-
-## Bônus (se sobrar tempo)
-
-- `renderItem` está como arrow function inline no `FlatList` — isso causa rerenders desnecessários. Corrija com `useCallback` e um tipo correto.
-- O `ListFooterComponent` é recriado a cada render. Use `useMemo` para estabilizá-lo.
-- Adicione tratamento de erro em `loadFeed`: se a API falhar, exiba uma mensagem visível ao usuário (não apenas `console.error`).
+- 5 ícones renderizados com espaçamento uniforme ✓
+- Aba ativa com cor diferente das inativas ✓
+- Toque em **Criar** abre a tela de criação ✓
 
 ---
 
 ## Entrega
 
-Abra um PR neste repositório com suas alterações. O título do PR deve ser `feat: [seu nome] — solução teste técnico`.
+Abra um PR neste repositório com suas alterações. O título deve ser `feat: [seu nome] — solução`.
 
 A descrição do PR deve conter:
-1. Uma frase explicando a causa raiz de cada bug (Tarefa 1 e 2)
-2. Quais decisões de design você tomou na Tarefa 3 (nomes, estrutura)
-3. O que faria diferente se tivesse mais tempo
+1. Uma frase explicando a causa raiz de cada bug
+2. Decisões de design que tomou (estrutura de arquivos, nomes, abordagens)
+3. O que faria diferente com mais tempo
 
 ---
-
-## O que avaliamos
-
-| Critério | Peso |
-|---|---|
-| Correção dos bugs (Tarefas 1 e 2) | Alto |
-| Qualidade da tipagem — sem `any` | Alto |
-| Estabilidade do estado entre renders | Alto |
-| Separação de responsabilidades | Médio |
-| Descrição no PR (raciocínio) | Médio |
-| Bônus de performance | Baixo |

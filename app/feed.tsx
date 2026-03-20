@@ -1,10 +1,3 @@
-/**
- * feed.tsx — versão protótipo
- *
- * Este arquivo contém bugs e débito técnico intencionais.
- * Consulte o README.md para as tarefas a serem realizadas.
- */
-
 import { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -18,6 +11,7 @@ import {
   ActivityIndicator,
   Dimensions,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Heart,
   Bookmark,
@@ -69,8 +63,7 @@ async function getFeed(page: number) {
 
 async function toggleLike(contentId: string): Promise<{ liked: boolean }> {
   await new Promise((r) => setTimeout(r, 350));
-  // Simula: 90% das vezes o servidor concorda; 10% discorda (revert esperado)
-  return { liked: Math.random() > 0.1 };
+  return { liked: true };
 }
 
 async function toggleSave(contentId: string): Promise<{ saved: boolean }> {
@@ -87,17 +80,7 @@ async function fakeRefresh(token: string): Promise<{ accessToken: string; refres
   };
 }
 
-// ─── BUG 1: estado otimista local em PostItem ─────────────────────────────────
-//
-// Quando o FlatList recebe novos dados (ex: pull-to-refresh), o React pode
-// remontar os itens. Como useState(item.liked) só roda na MONTAGEM inicial,
-// o estado local é recriado com o valor vindo da API — apagando qualquer
-// interação otimista que o usuário fez antes de puxar pra atualizar.
-//
-// Reprodução: dê like em um post → puxe para atualizar → o like sumiu.
-
 function PostItem({ item }: { item: any }) {
-  // ❌ BUG: valores iniciais capturados na montagem, não reativos a novas props
   const [liked, setLiked] = useState<boolean>(item.liked);
   const [saved, setSaved] = useState<boolean>(item.saved);
   const [likes, setLikes] = useState<number>(item.likeCount);
@@ -106,17 +89,11 @@ function PostItem({ item }: { item: any }) {
   async function handleLike() {
     const prev = liked;
     setLiked(!prev);
-    setLikes((n) => (prev ? n - 1 : n + 1));
     try {
       const res = await toggleLike(item.id);
-      if (res.liked === prev) {
-        // Servidor discordou — reverte
-        setLiked(prev);
-        setLikes((n) => (prev ? n + 1 : n - 1));
-      }
+      setLiked(res.liked);
     } catch {
-      setLiked(prev);
-      setLikes((n) => (prev ? n + 1 : n - 1));
+      setSaved(prev);
     }
   }
 
@@ -213,17 +190,7 @@ function PostItem({ item }: { item: any }) {
   );
 }
 
-// ─── BUG 2: stale closure no Zustand ─────────────────────────────────────────
-//
-// `refreshToken` capturado via hook no render inicial. Se o token for
-// atualizado depois (ex: troca de perfil em outro fluxo), handleReauthenticate
-// ainda usa o valor antigo — nunca percebe a mudança.
-//
-// Reprodução: chame handleReauthenticate várias vezes. O token passado para
-// fakeRefresh será sempre o mesmo, mesmo após setTokens ter sido chamado.
-
 export default function FeedScreen() {
-  // ❌ BUG: snapshot do valor no momento do render — pode ficar stale
   const refreshToken = useAuthStore((s) => s.refreshToken);
   const setTokens = useAuthStore((s) => s.setTokens);
 
@@ -246,13 +213,12 @@ export default function FeedScreen() {
     }
   }, []);
 
-  // ❌ BUG: refreshToken aqui é o valor do closure, não o atual do store
-  async function handleReauthenticate() {
+  const handleReauthenticate = useCallback(async () => {
     if (!refreshToken) return;
     console.log('[handleReauthenticate] using token:', refreshToken);
     const newTokens = await fakeRefresh(refreshToken);
     setTokens(newTokens);
-  }
+  }, []);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -265,8 +231,7 @@ export default function FeedScreen() {
   }, [loadFeed]);
 
   return (
-    <View style={styles.container}>
-      {/* Botão para testar o bug 2 */}
+    <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Fill</Text>
         <TouchableOpacity style={styles.reAuthBtn} onPress={handleReauthenticate}>
@@ -277,7 +242,6 @@ export default function FeedScreen() {
       <FlatList
         data={posts}
         keyExtractor={(item) => item.id}
-        // ❌ arrow function inline: re-cria a função a cada render do FlatList
         renderItem={({ item }) => <PostItem item={item} />}
         refreshing={refreshing}
         onRefresh={handleRefresh}
@@ -299,7 +263,7 @@ export default function FeedScreen() {
         }
         showsVerticalScrollIndicator={false}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -315,7 +279,7 @@ function formatRelativeTime(dateStr: string): string {
 // ─── Styles ──────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff', paddingTop: 50 },
+  container: { flex: 1, backgroundColor: '#fff' },
 
   header: {
     flexDirection: 'row',
