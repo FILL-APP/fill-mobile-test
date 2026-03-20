@@ -23,6 +23,7 @@ import {
   Send,
 } from 'lucide-react-native';
 import { create } from 'zustand';
+import { postStore } from '../hook/usePost';
 
 const { width } = Dimensions.get('window');
 
@@ -37,7 +38,7 @@ interface AuthState {
 const useAuthStore = create<AuthState>((set) => ({
   accessToken: 'mock-access-token',
   refreshToken: 'mock-refresh-token-v1',
-  setTokens: (t) => set(t),
+  setTokens: (t) => set({ accessToken: t.accessToken, refreshToken: t.refreshToken })
 }));
 
 // ─── API mock ─────────────────────────────────────────────────────────────────
@@ -81,19 +82,23 @@ async function fakeRefresh(token: string): Promise<{ accessToken: string; refres
 }
 
 function PostItem({ item }: { item: any }) {
-  const [liked, setLiked] = useState<boolean>(item.liked);
+  const post = postStore((s) => s.post.find((p: any) => p.id === item.id));
+  const liked = post?.liked ?? false;
+  const likes = post?.likeCount ?? 0;
   const [saved, setSaved] = useState<boolean>(item.saved);
-  const [likes, setLikes] = useState<number>(item.likeCount);
   const [menuOpen, setMenuOpen] = useState(false);
 
   async function handleLike() {
-    const prev = liked;
-    setLiked(!prev);
+    const currentPost = postStore.getState().post;
+    postStore.getState().setPost(
+      currentPost.map((p: any) =>
+        p.id === item.id ? { ...p, liked: !p.liked, likeCount: p.likeCount + (p.liked ? -1 : 1) } : p
+      )
+    );
     try {
-      const res = await toggleLike(item.id);
-      setLiked(res.liked);
+      await toggleLike(item.id);
     } catch {
-      setSaved(prev);
+      postStore.getState().setPost(currentPost);
     }
   }
 
@@ -118,7 +123,7 @@ function PostItem({ item }: { item: any }) {
         onRequestClose={() => setMenuOpen(false)}
       >
         <Pressable style={styles.backdrop} onPress={() => setMenuOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
+          <Pressable style={styles.sheet} onPress={() => { }}>
             <View style={styles.sheetHandle} />
             <TouchableOpacity style={styles.menuOption} onPress={() => setMenuOpen(false)}>
               <ThumbsDown size={20} color="#111" />
@@ -194,7 +199,9 @@ export default function FeedScreen() {
   const refreshToken = useAuthStore((s) => s.refreshToken);
   const setTokens = useAuthStore((s) => s.setTokens);
 
-  const [posts, setPosts] = useState<any[]>([]);
+  const posts = postStore((s) => s.post);
+  const setPost = postStore((s) => s.setPost);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [page, setPage] = useState(1);
@@ -203,7 +210,12 @@ export default function FeedScreen() {
   const loadFeed = useCallback(async (p = 1) => {
     try {
       const res = await getFeed(p);
-      setPosts((prev) => (p === 1 ? res.items : [...prev, ...res.items]));
+      const current = postStore.getState().post;
+      const likedPosts = new Map(
+        current.filter((p: any) => p.liked).map((p: any) => [p.id, p])
+      );
+      const items = res.items.map((item: any) => likedPosts.get(item.id) ?? item);
+      setPost(p === 1 ? items : [...current, ...items]);
       setHasMore(res.hasMore);
       setPage(p);
     } catch (err: any) {
@@ -218,15 +230,21 @@ export default function FeedScreen() {
     console.log('[handleReauthenticate] using token:', refreshToken);
     const newTokens = await fakeRefresh(refreshToken);
     setTokens(newTokens);
-  }, []);
+  }, [refreshToken]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
-    await loadFeed(1);
+    if (postStore.getState().post.length === 0) {
+      await loadFeed(1);
+    }
     setRefreshing(false);
   }, [loadFeed]);
 
   useEffect(() => {
+    if (postStore.getState().post.length > 0) {
+      setLoading(false);
+      return;
+    }
     loadFeed(1);
   }, [loadFeed]);
 
