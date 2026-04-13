@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import React from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   View,
   Text,
@@ -10,8 +11,9 @@ import {
   Pressable,
   ActivityIndicator,
   Dimensions,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
 import {
   Heart,
   Bookmark,
@@ -21,10 +23,12 @@ import {
   X,
   MessageCircle,
   Send,
-} from 'lucide-react-native';
-import { create } from 'zustand';
+} from "lucide-react-native";
+import { create } from "zustand";
+import StoryBar from "../components/StoryBar/StoryBar";
+import BottomTabBar from "../components/BottomTabBar/BottomTabBar";
 
-const { width } = Dimensions.get('window');
+const { width } = Dimensions.get("window");
 
 // ─── Auth store ──────────────────────────────────────────────────────────────
 
@@ -35,8 +39,8 @@ interface AuthState {
 }
 
 const useAuthStore = create<AuthState>((set) => ({
-  accessToken: 'mock-access-token',
-  refreshToken: 'mock-refresh-token-v1',
+  accessToken: "mock-access-token",
+  refreshToken: "mock-refresh-token-v1",
   setTokens: (t) => set(t),
 }));
 
@@ -61,9 +65,35 @@ async function getFeed(page: number) {
   };
 }
 
-async function toggleLike(contentId: string): Promise<{ liked: boolean }> {
+function mergeFeedItems(items: any[], existingPosts: any[]) {
+  return items.map((item) => {
+    const existing = existingPosts.find((post) => post.id === item.id);
+    if (!existing) return item;
+
+    return {
+      ...item,
+      liked: existing.liked,
+      likeCount: existing.likeCount,
+      saved: existing.saved,
+    };
+  });
+}
+
+async function toggleLike(
+  contentId: string,
+  currentLiked: boolean,
+): Promise<{ liked: boolean }> {
   await new Promise((r) => setTimeout(r, 350));
-  return { liked: true };
+
+  const shouldFail = Math.random() < 0.1;
+  if (shouldFail) {
+    throw new Error("Server failed to toggle like");
+  }
+
+  const shouldDisagree = Math.random() < 0.15;
+  return {
+    liked: shouldDisagree ? currentLiked : !currentLiked,
+  };
 }
 
 async function toggleSave(contentId: string): Promise<{ saved: boolean }> {
@@ -71,31 +101,27 @@ async function toggleSave(contentId: string): Promise<{ saved: boolean }> {
   return { saved: true };
 }
 
-async function fakeRefresh(token: string): Promise<{ accessToken: string; refreshToken: string }> {
+async function fakeRefresh(
+  token: string,
+): Promise<{ accessToken: string; refreshToken: string }> {
   await new Promise((r) => setTimeout(r, 500));
-  console.log('[fakeRefresh] called with token:', token);
+  console.log("[fakeRefresh] called with token:", token);
   return {
-    accessToken: 'new-access-token',
+    accessToken: "new-access-token",
     refreshToken: `new-refresh-token-${Date.now()}`,
   };
 }
 
-function PostItem({ item }: { item: any }) {
-  const [liked, setLiked] = useState<boolean>(item.liked);
+function PostItem({
+  item,
+  onToggleLike,
+}: {
+  item: any;
+  onToggleLike: (id: string) => void;
+}) {
   const [saved, setSaved] = useState<boolean>(item.saved);
-  const [likes, setLikes] = useState<number>(item.likeCount);
-  const [menuOpen, setMenuOpen] = useState(false);
 
-  async function handleLike() {
-    const prev = liked;
-    setLiked(!prev);
-    try {
-      const res = await toggleLike(item.id);
-      setLiked(res.liked);
-    } catch {
-      setSaved(prev);
-    }
-  }
+  const [menuOpen, setMenuOpen] = useState(false);
 
   async function handleSave() {
     const prev = saved;
@@ -120,20 +146,30 @@ function PostItem({ item }: { item: any }) {
         <Pressable style={styles.backdrop} onPress={() => setMenuOpen(false)}>
           <Pressable style={styles.sheet} onPress={() => {}}>
             <View style={styles.sheetHandle} />
-            <TouchableOpacity style={styles.menuOption} onPress={() => setMenuOpen(false)}>
+            <TouchableOpacity
+              style={styles.menuOption}
+              onPress={() => setMenuOpen(false)}
+            >
               <ThumbsDown size={20} color="#111" />
               <Text style={styles.menuOptionText}>Não me interessa</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.menuOption} onPress={() => setMenuOpen(false)}>
+            <TouchableOpacity
+              style={styles.menuOption}
+              onPress={() => setMenuOpen(false)}
+            >
               <Flag size={20} color="#e74c3c" />
-              <Text style={[styles.menuOptionText, { color: '#e74c3c' }]}>Reportar conteúdo</Text>
+              <Text style={[styles.menuOptionText, { color: "#e74c3c" }]}>
+                Reportar conteúdo
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.menuOption, { borderBottomWidth: 0 }]}
               onPress={() => setMenuOpen(false)}
             >
               <X size={20} color="#888" />
-              <Text style={[styles.menuOptionText, { color: '#888' }]}>Cancelar</Text>
+              <Text style={[styles.menuOptionText, { color: "#888" }]}>
+                Cancelar
+              </Text>
             </TouchableOpacity>
           </Pressable>
         </Pressable>
@@ -147,7 +183,9 @@ function PostItem({ item }: { item: any }) {
         />
         <View style={{ flex: 1 }}>
           <Text style={styles.username}>{item.profileUsername}</Text>
-          <Text style={styles.postTime}>{formatRelativeTime(item.createdAt)}</Text>
+          <Text style={styles.postTime}>
+            {formatRelativeTime(item.createdAt)}
+          </Text>
         </View>
         <TouchableOpacity onPress={() => setMenuOpen(true)} hitSlop={12}>
           <MoreHorizontal size={20} color="#111" />
@@ -155,18 +193,30 @@ function PostItem({ item }: { item: any }) {
       </View>
 
       {/* Imagem */}
-      <Image source={{ uri: item.mediaUrl }} style={styles.image} resizeMode="cover" />
+      <Image
+        source={{ uri: item.mediaUrl }}
+        style={styles.image}
+        resizeMode="cover"
+      />
 
       {/* Ações */}
       <View style={styles.actions}>
         <View style={styles.actionsLeft}>
-          <TouchableOpacity onPress={handleLike} style={styles.actionBtn}>
+          <TouchableOpacity
+            onPress={() => onToggleLike(item.id)}
+            style={styles.actionBtn}
+          >
             <Heart
               size={26}
-              color={liked ? '#e74c3c' : '#111'}
-              fill={liked ? '#e74c3c' : 'none'}
+              color={item.liked ? "#e74c3c" : "#111"}
+              fill={item.liked ? "#e74c3c" : "#fff"}
             />
-            <Text style={[styles.actionCount, liked && { color: '#e74c3c' }]}>{likes}</Text>
+
+            <Text
+              style={[styles.actionCount, item.liked && { color: "#e74c3c" }]}
+            >
+              {item.likeCount}
+            </Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.actionBtn}>
             <MessageCircle size={26} color="#111" />
@@ -177,7 +227,7 @@ function PostItem({ item }: { item: any }) {
           </TouchableOpacity>
         </View>
         <TouchableOpacity onPress={handleSave}>
-          <Bookmark size={26} color="#111" fill={saved ? '#111' : 'none'} />
+          <Bookmark size={26} color="#111" fill={saved ? "#111" : "none"} />
         </TouchableOpacity>
       </View>
 
@@ -191,6 +241,7 @@ function PostItem({ item }: { item: any }) {
 }
 
 export default function FeedScreen() {
+  const router = useRouter();
   const refreshToken = useAuthStore((s) => s.refreshToken);
   const setTokens = useAuthStore((s) => s.setTokens);
 
@@ -203,21 +254,28 @@ export default function FeedScreen() {
   const loadFeed = useCallback(async (p = 1) => {
     try {
       const res = await getFeed(p);
-      setPosts((prev) => (p === 1 ? res.items : [...prev, ...res.items]));
+      setPosts((prev) => {
+        const mergedItems = mergeFeedItems(res.items, prev);
+        return p === 1 ? mergedItems : [...prev, ...mergedItems];
+      });
       setHasMore(res.hasMore);
       setPage(p);
     } catch (err: any) {
-      console.error('[loadFeed] error:', err?.message);
+      console.error("[loadFeed] error:", err?.message);
     } finally {
       setLoading(false);
     }
   }, []);
 
   const handleReauthenticate = useCallback(async () => {
-    if (!refreshToken) return;
-    console.log('[handleReauthenticate] using token:', refreshToken);
-    const newTokens = await fakeRefresh(refreshToken);
-    setTokens(newTokens);
+    const token = useAuthStore.getState().refreshToken;
+
+    if (!token) return;
+
+    console.log("[handleReauthenticate] using token:", token);
+
+    const newTokens = await fakeRefresh(token);
+    useAuthStore.getState().setTokens(newTokens);
   }, []);
 
   const handleRefresh = useCallback(async () => {
@@ -226,15 +284,64 @@ export default function FeedScreen() {
     setRefreshing(false);
   }, [loadFeed]);
 
+  const handleToggleLike = useCallback(async (id: string) => {
+    let previousPost: any | undefined;
+    setPosts((prev) =>
+      prev.map((post) => {
+        if (post.id !== id) return post;
+
+        previousPost = post;
+        return {
+          ...post,
+          liked: !post.liked,
+          likeCount: post.liked ? post.likeCount - 1 : post.likeCount + 1,
+        };
+      }),
+    );
+
+    if (!previousPost) return;
+
+    const optimisticLiked = !previousPost.liked;
+    const optimisticCount = optimisticLiked
+      ? previousPost.likeCount + 1
+      : previousPost.likeCount - 1;
+
+    try {
+      const res = await toggleLike(id, previousPost.liked);
+      setPosts((prev) =>
+        prev.map((post) =>
+          post.id === id
+            ? {
+                ...post,
+                liked: res.liked,
+                likeCount:
+                  res.liked === previousPost.liked
+                    ? previousPost.likeCount
+                    : optimisticCount,
+              }
+            : post,
+        ),
+      );
+    } catch (err) {
+      console.error("[handleToggleLike] error:", err);
+      setPosts((prev) =>
+        prev.map((post) => (post.id === id ? previousPost || post : post)),
+      );
+    }
+  }, []);
+
   useEffect(() => {
     loadFeed(1);
   }, [loadFeed]);
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={["top"]}>
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Fill</Text>
-        <TouchableOpacity style={styles.reAuthBtn} onPress={handleReauthenticate}>
+        <TouchableOpacity
+          style={styles.reAuthBtn}
+          onPress={handleReauthenticate}
+        >
           <Text style={styles.reAuthText}>Re-auth</Text>
         </TouchableOpacity>
       </View>
@@ -242,7 +349,10 @@ export default function FeedScreen() {
       <FlatList
         data={posts}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <PostItem item={item} />}
+        ListHeaderComponent={<StoryBar />}
+        renderItem={({ item }) => (
+          <PostItem item={item} onToggleLike={handleToggleLike} />
+        )}
         refreshing={refreshing}
         onRefresh={handleRefresh}
         onEndReached={() => {
@@ -252,7 +362,9 @@ export default function FeedScreen() {
         ListEmptyComponent={
           !loading ? (
             <View style={styles.emptyContainer}>
-              <Text style={styles.emptyText}>Nenhum conteúdo por aqui ainda.</Text>
+              <Text style={styles.emptyText}>
+                Nenhum conteúdo por aqui ainda.
+              </Text>
             </View>
           ) : null
         }
@@ -262,6 +374,15 @@ export default function FeedScreen() {
           ) : null
         }
         showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.feedContent}
+      />
+      <BottomTabBar
+        activeTab="feed"
+        onTabPress={(tab) => {
+          if (tab === "create") {
+            router.push("/create");
+          }
+        }}
       />
     </SafeAreaView>
   );
@@ -279,53 +400,66 @@ function formatRelativeTime(dateStr: string): string {
 // ─── Styles ──────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
+  container: { flex: 1, backgroundColor: "#fff" },
 
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#e0e0e0',
+    borderBottomColor: "#e0e0e0",
   },
-  headerTitle: { fontSize: 22, fontWeight: '800', color: '#6C47FF' },
+  headerTitle: { fontSize: 22, fontWeight: "800", color: "#6C47FF" },
   reAuthBtn: {
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#6C47FF',
+    borderColor: "#6C47FF",
   },
-  reAuthText: { fontSize: 12, fontWeight: '600', color: '#6C47FF' },
+  reAuthText: { fontSize: 12, fontWeight: "600", color: "#6C47FF" },
 
   post: { marginBottom: 8 },
   postHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 10,
   },
   avatar: { width: 36, height: 36, borderRadius: 18 },
-  username: { fontSize: 13, fontWeight: '700', color: '#111' },
-  postTime: { fontSize: 11, color: '#999', marginTop: 1 },
+  username: { fontSize: 13, fontWeight: "700", color: "#111" },
+  postTime: { fontSize: 11, color: "#999", marginTop: 1 },
   image: { width, height: width },
   actions: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  actionsLeft: { flexDirection: 'row', gap: 4, flex: 1 },
-  actionBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, padding: 4 },
-  actionCount: { fontSize: 13, fontWeight: '600', color: '#111' },
-  caption: { paddingHorizontal: 12, fontSize: 13, color: '#111', marginBottom: 10, lineHeight: 18 },
+  actionsLeft: { flexDirection: "row", gap: 4, flex: 1 },
+  actionBtn: { flexDirection: "row", alignItems: "center", gap: 5, padding: 4 },
+  actionCount: { fontSize: 13, fontWeight: "600", color: "#111" },
+  caption: {
+    paddingHorizontal: 12,
+    fontSize: 13,
+    color: "#111",
+    marginBottom: 10,
+    lineHeight: 18,
+  },
+  feedContent: {
+    paddingBottom: 90,
+  },
 
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.4)",
+    justifyContent: "flex-end",
+  },
   sheet: {
-    backgroundColor: '#fff',
+    backgroundColor: "#fff",
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingHorizontal: 20,
@@ -336,20 +470,20 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#e0e0e0',
-    alignSelf: 'center',
+    backgroundColor: "#e0e0e0",
+    alignSelf: "center",
     marginBottom: 16,
   },
   menuOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 14,
     paddingVertical: 16,
     borderBottomWidth: 0.5,
-    borderBottomColor: '#f0f0f0',
+    borderBottomColor: "#f0f0f0",
   },
-  menuOptionText: { fontSize: 16, fontWeight: '500', color: '#111' },
+  menuOptionText: { fontSize: 16, fontWeight: "500", color: "#111" },
 
-  emptyContainer: { alignItems: 'center', paddingVertical: 80 },
-  emptyText: { fontSize: 14, color: '#999' },
+  emptyContainer: { alignItems: "center", paddingVertical: 80 },
+  emptyText: { fontSize: 14, color: "#999" },
 });
