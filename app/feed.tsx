@@ -11,7 +11,7 @@ import {
   ActivityIndicator,
   Dimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Heart,
   Bookmark,
@@ -21,8 +21,15 @@ import {
   X,
   MessageCircle,
   Send,
+  House,
+  Search,
+  SquarePlus,
+  Film,
+  User,
 } from 'lucide-react-native';
 import { create } from 'zustand';
+import { StoryItem } from '@/components/stories/StoryItem';
+import { router } from 'expo-router';
 
 const { width } = Dimensions.get('window');
 
@@ -61,9 +68,23 @@ async function getFeed(page: number) {
   };
 }
 
-async function toggleLike(contentId: string): Promise<{ liked: boolean }> {
+async function getStories() {
+  await new Promise((r) => setTimeout(r, 800));
+  return {
+    items: Array.from({ length: 10 }, (_, i) => ({
+      id: i,
+      profileUsername: `user_${i}`,
+      profileId: `profile-${i}`,
+      mediaUrl: `https://picsum.photos/seed/${i * 100 + i}/80/80`,
+      caption: `Conteúdo da página ${i}, item ${i + 1}. #fill #test`,
+      createdAt: new Date(Date.now() - i * 3_600_000).toISOString(),
+    }))
+  };
+}
+
+async function toggleLike(liked: boolean): Promise<{ liked: boolean }> {
   await new Promise((r) => setTimeout(r, 350));
-  return { liked: true };
+  return { liked: !liked };
 }
 
 async function toggleSave(contentId: string): Promise<{ saved: boolean }> {
@@ -90,7 +111,7 @@ function PostItem({ item }: { item: any }) {
     const prev = liked;
     setLiked(!prev);
     try {
-      const res = await toggleLike(item.id);
+      const res = await toggleLike(prev);
       setLiked(res.liked);
     } catch {
       setSaved(prev);
@@ -118,7 +139,7 @@ function PostItem({ item }: { item: any }) {
         onRequestClose={() => setMenuOpen(false)}
       >
         <Pressable style={styles.backdrop} onPress={() => setMenuOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
+          <Pressable style={styles.sheet} onPress={() => { }}>
             <View style={styles.sheetHandle} />
             <TouchableOpacity style={styles.menuOption} onPress={() => setMenuOpen(false)}>
               <ThumbsDown size={20} color="#111" />
@@ -191,10 +212,13 @@ function PostItem({ item }: { item: any }) {
 }
 
 export default function FeedScreen() {
+  const insets = useSafeAreaInsets();
+  const TAB_BAR_HEIGHT = 56 + insets.bottom;
   const refreshToken = useAuthStore((s) => s.refreshToken);
   const setTokens = useAuthStore((s) => s.setTokens);
 
   const [posts, setPosts] = useState<any[]>([]);
+  const [stories, setStories] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [page, setPage] = useState(1);
@@ -213,10 +237,26 @@ export default function FeedScreen() {
     }
   }, []);
 
+  const loadStories = useCallback(async (p = 1) => {
+    try {
+      const res = await getStories();
+      setStories((prev) => (p === 1 ? res.items : [...prev, ...res.items]));
+    } catch (err: any) {
+      console.error('[loadStories] error:', err?.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   const handleReauthenticate = useCallback(async () => {
-    if (!refreshToken) return;
-    console.log('[handleReauthenticate] using token:', refreshToken);
-    const newTokens = await fakeRefresh(refreshToken);
+    const currentRefreshToken = useAuthStore.getState().refreshToken;
+
+    if (!currentRefreshToken) return;
+    console.log('[handleReauthenticate] using token:', currentRefreshToken);
+    const newTokens = await fakeRefresh(currentRefreshToken);
+
+    console.log(newTokens);
+
     setTokens(newTokens);
   }, []);
 
@@ -226,8 +266,17 @@ export default function FeedScreen() {
     setRefreshing(false);
   }, [loadFeed]);
 
+  const tabs = [
+    { key: 'feed', Icon: House, active: true, onPress: () => { } },
+    { key: 'search', Icon: Search, active: false, onPress: () => { } },
+    { key: 'create', Icon: SquarePlus, active: false, onPress: () => router.push('/create-post') },
+    { key: 'reels', Icon: Film, active: false, onPress: () => { } },
+    { key: 'profile', Icon: User, active: false, onPress: () => { } },
+  ];
+
   useEffect(() => {
     loadFeed(1);
+    loadStories();
   }, [loadFeed]);
 
   return (
@@ -249,6 +298,16 @@ export default function FeedScreen() {
           if (hasMore && !loading) loadFeed(page + 1);
         }}
         onEndReachedThreshold={0.5}
+        ListHeaderComponent={
+          <FlatList
+            data={stories}
+            keyExtractor={(item) => `stories-${item.id}`}
+            renderItem={({ item }) => <StoryItem item={item} />}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 12, gap: 12, paddingVertical: 8 }}
+          />
+        }
         ListEmptyComponent={
           !loading ? (
             <View style={styles.emptyContainer}>
@@ -262,7 +321,16 @@ export default function FeedScreen() {
           ) : null
         }
         showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: TAB_BAR_HEIGHT }}
       />
+
+      <View style={[styles.tabBar, { height: TAB_BAR_HEIGHT, paddingBottom: insets.bottom }]}>
+        {tabs.map((tab) => (
+          <TouchableOpacity key={tab.key} style={styles.tabItem} onPress={tab.onPress} activeOpacity={0.8}>
+            <tab.Icon size={24} color={tab.active ? '#111' : '#9e9e9e'} />
+          </TouchableOpacity>
+        ))}
+      </View>
     </SafeAreaView>
   );
 }
@@ -352,4 +420,23 @@ const styles = StyleSheet.create({
 
   emptyContainer: { alignItems: 'center', paddingVertical: 80 },
   emptyText: { fontSize: 14, color: '#999' },
+
+  tabBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 66,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    backgroundColor: '#fff',
+    borderTopWidth: 0.5,
+    borderTopColor: '#e0e0e0',
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
