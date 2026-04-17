@@ -93,7 +93,7 @@ function PostItem({ item }: { item: any }) {
       const res = await toggleLike(item.id);
       setLiked(res.liked);
     } catch {
-      setSaved(prev);
+      setLiked(prev);
     }
   }
 
