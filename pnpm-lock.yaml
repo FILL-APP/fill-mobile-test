@@ -61,7 +61,7 @@ importers:
         specifier: ~18.3.12
         version: 18.3.28
       typescript:
-        specifier: ^5.3.3
+        specifier: ^5.9.3
         version: 5.9.3
 
 packages:
